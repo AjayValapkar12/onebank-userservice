@@ -2,6 +2,7 @@ package com.user_service.controller;
 
 import com.user_service.controller.repquest.LoginRequest;
 import com.user_service.controller.repquest.LoginResponse;
+import com.user_service.controller.repquest.RefreshTokenRequest;
 import com.user_service.controller.repquest.UserSingUpReq;
 import com.user_service.model.User;
 import com.user_service.service.AuthService;
@@ -32,6 +33,12 @@ public class AuthController {
 	@PostMapping("/sign-in")
 	public ResponseEntity<Object> loginWithPassword(@RequestBody LoginRequest request){
 		LoginResponse response = authService.signIn(request);
+		return new ResponseEntity<>(response, HttpStatus.OK);
+	}
+
+	@PostMapping("/refresh-token")
+	public ResponseEntity<Object> refreshToken(@RequestBody RefreshTokenRequest request){
+		LoginResponse response = authService.refreshToken(request);
 		return new ResponseEntity<>(response, HttpStatus.OK);
 	}
 }

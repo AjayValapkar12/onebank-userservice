@@ -19,7 +19,8 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(
                     "/user/sign-up",
-                    "/user/sign-in"
+                    "/user/sign-in",
+                    "/user/refresh-token"
                 ).permitAll()
                 .anyRequest().authenticated()
             );

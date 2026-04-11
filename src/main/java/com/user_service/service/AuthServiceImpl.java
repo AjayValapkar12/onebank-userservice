@@ -3,6 +3,7 @@ package com.user_service.service;
 import com.user_service.config.JwtUtil;
 import com.user_service.controller.repquest.LoginRequest;
 import com.user_service.controller.repquest.LoginResponse;
+import com.user_service.controller.repquest.RefreshTokenRequest;
 import com.user_service.controller.repquest.UserSingUpReq;
 import com.user_service.mapper.UserMapper;
 import com.user_service.model.AuditLogs;
@@ -11,8 +12,6 @@ import com.user_service.model.UserCredentials;
 import com.user_service.model.logs.SignInLogs;
 import com.user_service.repository.UserCredentialRepo;
 import com.user_service.repository.UserRepository;
-import com.user_service.repository.logs.SignInRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -20,6 +19,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 @Slf4j
 @Service
@@ -36,6 +36,9 @@ public class AuthServiceImpl implements AuthService {
     PasswordEncoder passwordEncoder;
     @Autowired
     JwtUtil jwtUtil;
+
+    @Autowired
+    RedisService redisService;
 
 
     @Override
@@ -67,7 +70,36 @@ public class AuthServiceImpl implements AuthService {
             throw new BadCredentialsException("Invalid credentials");
         }
 
-        String token = jwtUtil.generateToken(user.getUsername());
-        return new LoginResponse(token);
+        return buildTokenResponse(user);
+    }
+
+    @Override
+    public LoginResponse refreshToken(RefreshTokenRequest request) {
+        if (request == null || !StringUtils.hasText(request.getRefreshToken())) {
+            throw new BadCredentialsException("Refresh token is required");
+        }
+        String userId = jwtUtil.extractUsername(request.getRefreshToken());
+        if (!jwtUtil.isValidRefreshToken(String.valueOf(userId), request.getRefreshToken())) {
+            throw new BadCredentialsException("Invalid refresh token");
+        }
+
+
+        User user = userRepository.findById(Long.valueOf(userId))
+                .orElseThrow(() -> new UsernameNotFoundException("User not found"));
+
+        return buildTokenResponse(user);
+    }
+
+    private SignInLogs generateLogs(LoginRequest request,User user){
+        SignInLogs logs = new SignInLogs();
+        logs.setUser(user);
+        return logs;
+    }
+
+    private LoginResponse buildTokenResponse(User user) {
+        String accessToken = jwtUtil.generateAccessToken(user);
+        String refreshToken = jwtUtil.generateRefreshToken(user);
+        redisService.save(String.valueOf(user.getId()), refreshToken);
+        return new LoginResponse(accessToken, refreshToken);
     }
 }
