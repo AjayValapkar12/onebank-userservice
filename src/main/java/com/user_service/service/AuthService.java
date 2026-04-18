@@ -11,7 +11,7 @@ public interface AuthService {
 
     User signUpNewuser(UserSingUpReq user);
 
-    LoginResponse signIn(LoginRequest request);
+    LoginResponse signIn(LoginRequest request, String ipAddress, String deviceType);
 
     LoginResponse refreshToken(RefreshTokenRequest request);
 }

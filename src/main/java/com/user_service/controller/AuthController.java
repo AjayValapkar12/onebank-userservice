@@ -6,6 +6,7 @@ import com.user_service.controller.repquest.RefreshTokenRequest;
 import com.user_service.controller.repquest.UserSingUpReq;
 import com.user_service.model.User;
 import com.user_service.service.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -31,8 +32,12 @@ public class AuthController {
 	}
 
 	@PostMapping("/sign-in")
-	public ResponseEntity<Object> loginWithPassword(@RequestBody LoginRequest request){
-		LoginResponse response = authService.signIn(request);
+	public ResponseEntity<Object> loginWithPassword(@RequestBody LoginRequest request, HttpServletRequest httpServletRequest){
+		LoginResponse response = authService.signIn(
+				request,
+				extractClientIp(httpServletRequest),
+				httpServletRequest.getHeader("User-Agent")
+		);
 		return new ResponseEntity<>(response, HttpStatus.OK);
 	}
 
@@ -40,5 +45,13 @@ public class AuthController {
 	public ResponseEntity<Object> refreshToken(@RequestBody RefreshTokenRequest request){
 		LoginResponse response = authService.refreshToken(request);
 		return new ResponseEntity<>(response, HttpStatus.OK);
+	}
+
+	private String extractClientIp(HttpServletRequest request) {
+		String forwardedFor = request.getHeader("X-Forwarded-For");
+		if (forwardedFor != null && !forwardedFor.isBlank()) {
+			return forwardedFor.split(",")[0].trim();
+		}
+		return request.getRemoteAddr();
 	}
 }

@@ -20,6 +20,7 @@ public class User extends AuditLogs{
 	private String username;
 	private String mobile;
 	private String email;
+	private Boolean isUserLocked;
 
 	@Override
 	public boolean equals(Object o) {

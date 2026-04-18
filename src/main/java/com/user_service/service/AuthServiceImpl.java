@@ -5,21 +5,25 @@ import com.user_service.controller.repquest.LoginRequest;
 import com.user_service.controller.repquest.LoginResponse;
 import com.user_service.controller.repquest.RefreshTokenRequest;
 import com.user_service.controller.repquest.UserSingUpReq;
+import com.user_service.exceptions.customs.AccountLocked;
+import com.user_service.exceptions.customs.InvalidCredential;
 import com.user_service.mapper.UserMapper;
-import com.user_service.model.AuditLogs;
 import com.user_service.model.User;
 import com.user_service.model.UserCredentials;
 import com.user_service.model.logs.SignInLogs;
 import com.user_service.repository.UserCredentialRepo;
 import com.user_service.repository.UserRepository;
+import com.user_service.repository.logs.SignInRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Service
@@ -40,6 +44,16 @@ public class AuthServiceImpl implements AuthService {
     @Autowired
     RedisService redisService;
 
+    @Autowired
+    RedisTemplate redisTemplate;
+
+    @Autowired
+    SignInRepository signInRepository;
+
+
+    private static final int MAX_ATTEMPTS = 5;
+    private static final int LOCK_DURATION_MIN = 1;
+
 
     @Override
     @Transactional
@@ -59,28 +73,65 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    public LoginResponse signIn(LoginRequest request) {
+    @Transactional
+    public LoginResponse signIn(LoginRequest request, String ipAddress, String deviceType) {
         User user = userRepository.findByUsername(request.getUsername())
                 .orElseThrow(() -> new UsernameNotFoundException("User not found"));
+        if (isLocked(String.valueOf(user.getId()))){
+            throw new AccountLocked("Account is Locked Try After 1 Min.");
+        }
         UserCredentials credentials = userCredentialRepo.findByUserId(user.getId())
                 .orElseThrow(() -> new UsernameNotFoundException("Credentials not found"));
         if (!passwordEncoder.matches(
                 request.getPassword(),
                 credentials.getPassword())) {
-            throw new BadCredentialsException("Invalid credentials");
+            int attempts = incrementFailedLoginAttempts(String.valueOf(user.getId()));
+            if (attempts > 3){
+                lockUserAccount(user);
+            }
+            throw new InvalidCredential("Invalid Credential");
         }
-
+        resetAttempts(user);
+        if (user.getIsUserLocked()){
+            user.setIsUserLocked(false);
+            userRepository.save(user);
+        }
+        signInRepository.save(generateLogs(user, ipAddress, deviceType));
         return buildTokenResponse(user);
+    }
+
+
+    private void lockUserAccount(User user){
+        try{
+            redisTemplate.opsForValue().set(
+                    "account_lock:"+user.getId(),
+                    "LOCKED",
+                    LOCK_DURATION_MIN,
+                    TimeUnit.MINUTES
+            );
+            user.setIsUserLocked(true);
+            userRepository.save(user);
+        } catch (Exception e){
+            log.info("Error occurred while trying to lock user");
+        }
+    }
+
+    private void resetAttempts(User user){
+       redisTemplate.delete("login_attempts:"+user.getId());
+    }
+
+    public boolean isLocked(String username) {
+        return Boolean.TRUE.equals(redisTemplate.hasKey("account_lock:" + username));
     }
 
     @Override
     public LoginResponse refreshToken(RefreshTokenRequest request) {
         if (request == null || !StringUtils.hasText(request.getRefreshToken())) {
-            throw new BadCredentialsException("Refresh token is required");
+            throw new InvalidCredential("Refresh token is required");
         }
         String userId = jwtUtil.extractUsername(request.getRefreshToken());
         if (!jwtUtil.isValidRefreshToken(String.valueOf(userId), request.getRefreshToken())) {
-            throw new BadCredentialsException("Invalid refresh token");
+            throw new InvalidCredential("Invalid refresh token");
         }
 
 
@@ -90,9 +141,15 @@ public class AuthServiceImpl implements AuthService {
         return buildTokenResponse(user);
     }
 
-    private SignInLogs generateLogs(LoginRequest request,User user){
+    private SignInLogs generateLogs(User user, String ipAddress, String deviceType){
         SignInLogs logs = new SignInLogs();
         logs.setUser(user);
+        logs.setSignInDate(java.time.LocalDateTime.now());
+        logs.setNoOfAttempts(1L);
+        logs.setIdAddress(StringUtils.hasText(ipAddress) ? ipAddress : "UNKNOWN");
+        logs.setDeviceType(StringUtils.hasText(deviceType) ? deviceType : "UNKNOWN");
+        logs.setCreatedBy(user.getUsername());
+        logs.setUpdatedBy(user.getUsername());
         return logs;
     }
 
@@ -101,5 +158,11 @@ public class AuthServiceImpl implements AuthService {
         String refreshToken = jwtUtil.generateRefreshToken(user);
         redisService.save(String.valueOf(user.getId()), refreshToken);
         return new LoginResponse(accessToken, refreshToken);
+    }
+
+    private int incrementFailedLoginAttempts(String userId){
+        String key = "login_attempts:"+userId;
+        Long attempts = redisTemplate.opsForValue().increment(key);
+        return attempts.intValue();
     }
 }

@@ -1,15 +1,16 @@
 package com.user_service.model.logs;
 
+import com.user_service.model.AuditLogs;
 import com.user_service.model.User;
 import jakarta.persistence.*;
 import lombok.Data;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
+
 @Table
 @Entity
 @Data
-public class SignInLogs {
+public class SignInLogs extends AuditLogs {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private String id;
@@ -20,7 +21,4 @@ public class SignInLogs {
     private Long noOfAttempts;
     private String idAddress;
     private String deviceType;
-    private LocalDateTime createdAt=LocalDateTime.now();
-
-
 }
