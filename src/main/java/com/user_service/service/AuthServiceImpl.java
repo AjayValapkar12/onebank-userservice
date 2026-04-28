@@ -7,7 +7,9 @@ import com.user_service.controller.repquest.RefreshTokenRequest;
 import com.user_service.controller.repquest.UserSingUpReq;
 import com.user_service.exceptions.customs.AccountLocked;
 import com.user_service.exceptions.customs.InvalidCredential;
+import com.user_service.kafkaproducer.NotificationProducer;
 import com.user_service.mapper.UserMapper;
+import com.onebank.common.events.NotificationEvent;
 import com.user_service.model.User;
 import com.user_service.model.UserCredentials;
 import com.user_service.model.logs.SignInLogs;
@@ -41,6 +43,8 @@ public class AuthServiceImpl implements AuthService {
     @Autowired
     JwtUtil jwtUtil;
 
+    @Autowired
+    NotificationProducer notificationProducer;
     @Autowired
     RedisService redisService;
 
@@ -96,6 +100,8 @@ public class AuthServiceImpl implements AuthService {
             user.setIsUserLocked(false);
             userRepository.save(user);
         }
+        NotificationEvent event  = new NotificationEvent("Login", "Login ");
+        notificationProducer.send(event);
         signInRepository.save(generateLogs(user, ipAddress, deviceType));
         return buildTokenResponse(user);
     }
